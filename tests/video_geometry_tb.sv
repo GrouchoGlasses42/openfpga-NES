@@ -2,9 +2,14 @@
 // Exercise the production NES video instance and Pocket output wiring together.
 // Each source row has a distinct gray value. This checks the crop position as
 // well as frame dimensions, including the PAL filters and scaler metadata.
+// Pocket video runs at eight clocks per NES dot; only cycles with DE high and
+// SKIP low deliver a pixel, and every cycle is checked against Pocket's rules.
 module video_geometry_tb;
   reg clk = 0;
   always #5 clk = ~clk;
+  // Twice the master clock, with rising edges on every master clock edge.
+  reg vclk = 1;
+  always #2.5 vclk = ~vclk;
   reg [1:0] cnt = 0;
   wire pixel_clk = cnt[1];
   reg [8:0] x = 0, y = 511;
@@ -16,7 +21,7 @@ module video_geometry_tb;
   reg [23:0] palette_color = 0;
   wire hb, vb, hs, vs;
   wire [23:0] nes_rgb, rgb;
-  wire de, pocket_hs, pocket_vs;
+  wire de, pocket_hs, pocket_vs, skip;
   nes_video_ports generator (
     .clk_ppu_21_47(clk), .reset_nes(reset), .nes_ce_video(cnt),
     .sys_type(2'b00), .color(y[5:0]), .scanline(y), .cycle(x),
@@ -27,13 +32,15 @@ module video_geometry_tb;
     .video_r(nes_rgb[23:16]), .video_g(nes_rgb[15:8]), .video_b(nes_rgb[7:0])
   );
   pocket_video_ports output_ports (
-    .clk_video_5_37(pixel_clk), .clk_video_5_37_90deg(~pixel_clk),
-    .composite_blend_mode(mode), .h_blank(hb), .v_blank(vb),
+    .clk_video_5_37(pixel_clk), .clk_vid_42_95(vclk), .clk_vid_42_95_90deg(~vclk),
+    .clk_ppu_21_47(clk), .pll_core_locked(1'b1),
+    .composite_blend_mode(mode), .tv_signal_mode(1'b0), .tv_signal_vid(2'b00),
+    .composite_a(24'sd0), .composite_b(24'sd0), .h_blank(hb), .v_blank(vb),
     .video_hs_nes(hs), .video_vs_nes(vs), .video_rgb_nes(nes_rgb),
     .hide_overscan_with_region(hide), .square_pixels_s(square),
     .video_rgb_clock(), .video_rgb_clock_90(),
     .video_de(de), .video_hs(pocket_hs), .video_vs(pocket_vs),
-    .video_skip(), .video_rgb(rgb)
+    .video_skip(skip), .video_rgb(rgb)
   );
 
   // NES dot counters advance once per four master clocks, as in NTSC mode.
@@ -49,11 +56,36 @@ module video_geometry_tb;
 
   integer lines = 0, pixels = 0, completed = 0;
   integer height, source_row, expected_gray;
-  reg checking = 0, previous_de = 0;
-  always @(posedge pixel_clk) begin
+  reg checking = 0, previous_de = 0, previous_hs = 0, previous_vs = 0;
+  integer since_vs = 100, de_starts = 0;
+  reg protocol_de = 0;
+  // Pocket protocol, every cycle: SKIP only with DE, RGB zero outside DE except
+  // the end-of-line word, single cycle HS and VS, HS at least three cycles
+  // after VS, one DE span per line and a gap between HS and DE.
+  always @(posedge vclk) begin
+    #1;
+    if (skip && !de) $fatal(1,"SKIP outside DE");
+    if (!de && !protocol_de && rgb != 0) $fatal(1,"RGB outside DE: %06h",rgb);
+    if ((pocket_hs && previous_hs) || (pocket_vs && previous_vs)) $fatal(1,"HS or VS longer than one cycle");
+    if (pocket_hs && since_vs < 3) $fatal(1,"HS %0d cycles after VS",since_vs);
+    if (pocket_hs && (de || protocol_de)) $fatal(1,"HS adjacent to DE");
+    if (de && !protocol_de && previous_hs) $fatal(1,"DE immediately after HS");
+    if (de && !protocol_de) de_starts = de_starts + 1;
+    if (pocket_hs) begin
+      // The bench's own start-up frames are excluded; the release behaves the same.
+      if (checking && de_starts > 1) $fatal(1,"%0d DE spans in one line",de_starts);
+      de_starts = 0;
+    end
+    since_vs = pocket_vs ? 0 : since_vs + 1;
+    previous_hs = pocket_hs;
+    previous_vs = pocket_vs;
+    protocol_de = de;
+  end
+
+  always @(posedge vclk) begin
     #1;
     if (checking) begin
-      if (de) begin
+      if (de && !skip) begin
         pixels = pixels + 1;
         // Sample well inside the line, beyond the horizontal filter taps.
         if (pixels == 128) begin
@@ -85,7 +117,7 @@ module video_geometry_tb;
 
   task automatic wait_vsync;
     begin
-      do begin @(posedge pixel_clk); #2; end while (!pocket_vs);
+      do begin @(posedge vclk); #2; end while (!pocket_vs);
     end
   endtask
 
@@ -103,10 +135,10 @@ module video_geometry_tb;
           checking=0; mode=4'(m); hide=1'(h); square=1'(s);
           // Permit setting synchronization and the in-progress frame to finish.
           wait_vsync();
-          @(posedge pixel_clk); #2;
+          @(posedge vclk); #2;
           lines=0; pixels=0; completed=0; checking=1;
           wait (completed == 2);
-          @(posedge pixel_clk); #2; checking=0;
+          @(posedge vclk); #2; checking=0;
           $display("PASS mode=%0d hide=%0d square=%0d: two 256x%0d frames, rows %0d..%0d, matching scaler mode",
                    mode,hide,square,hide ? 224 : 240,hide ? 8 : 0,hide ? 231 : 239);
         end

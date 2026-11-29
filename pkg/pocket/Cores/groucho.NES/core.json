@@ -9,8 +9,8 @@
       "description": "NES/FDS with MiSTer mappers, composite blend and save states",
       "author": "groucho",
       "url": "https://github.com/GrouchoGlasses42/openfpga-NES",
-      "version": "1.1.0",
-      "date_release": "2026-11-24"
+      "version": "1.2.0",
+      "date_release": "2026-11-29"
     },
     "framework": {
       "target_product": "Analogue Pocket",

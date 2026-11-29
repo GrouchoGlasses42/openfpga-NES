@@ -127,6 +127,14 @@
           {
             "value": 8,
             "name": "PAL Strong+"
+          },
+          {
+            "value": 9,
+            "name": "TV Signal: Budget"
+          },
+          {
+            "value": 10,
+            "name": "TV Signal: Premium"
           }
         ]
       },

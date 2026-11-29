@@ -130,6 +130,12 @@ module nes_top (
     output [7:0] video_r,
     output [7:0] video_g,
     output [7:0] video_b,
+    // TV Signal modes: the composite signal, two samples per clock. These
+    // modes also turn off dejitter, so the console's real odd-frame dot skip
+    // moves the colour carrier, as on a TV.
+    input wire tv_signal,
+    output signed [23:0] composite_a,
+    output signed [23:0] composite_b,
 
     // Audio
     output [15:0] audio
@@ -215,7 +221,7 @@ module nes_top (
       .ppu_rst_behavior(1'b0),
       .vs_dip_switches(8'h00),
       .debug_dots(1'b0),
-      .dejitter_timing(1'b0),
+      .dejitter_timing(tv_signal),
       .cold_reset    (downloading & (type_fds | type_nes)),
       .pausecore     (pausecore),
       .corepaused    (corepaused),
@@ -263,6 +269,8 @@ module nes_top (
       .ppumem_dout (ppu_dout),
       .ppumem_din  (ppu_din),
       .refresh     (refresh),
+      .composite_a (composite_a),
+      .composite_b (composite_b),
 
       .prg_mask(prg_mask),
       .chr_mask(chr_mask),

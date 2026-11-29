@@ -9,13 +9,22 @@ set_clock_groups -asynchronous \
  -group { clk_74a } \
  -group { clk_74b } \
  -group { ic|mp1|mf_pllbase_inst|altera_pll_i|*[0].*|divclk \
-          ic|mp1|mf_pllbase_inst|altera_pll_i|*[1].*|divclk } \
- -group { ic|mp1|mf_pllbase_inst|altera_pll_i|*[2].*|divclk } \
- -group { ic|mp1|mf_pllbase_inst|altera_pll_i|*[3].*|divclk } \
+          ic|mp1|mf_pllbase_inst|altera_pll_i|*[1].*|divclk \
+          ic|mp1|mf_pllbase_inst|altera_pll_i|*[2].*|divclk \
+          ic|mp1|mf_pllbase_inst|altera_pll_i|*[3].*|divclk } \
+ -group { ic|mp1|mf_pllbase_inst|altera_pll_i|*[4].*|divclk } \
  -group { ic|audio_mixer|audio_pll|mf_audio_pll_inst|altera_pll_i|general[0].gpll~PLL_OUTPUT_COUNTER|divclk \
           ic|audio_mixer|audio_pll|mf_audio_pll_inst|altera_pll_i|general[1].gpll~PLL_OUTPUT_COUNTER|divclk }
 
 derive_clock_uncertainty
+
+# The TV Signal decoder writes its line buffer every 42.95 MHz cycle. That
+# M10K's clock can arrive about 0.37 ns after the clock of a register placed
+# next to it, which left the write path within 0.02 ns of a hold violation.
+# Require 0.3 ns more delay on paths into the line buffer; the fitter adds the
+# routing delay, and timing sign-off checks the same requirement.
+set_min_delay 0.300 -from [get_registers {*|tv_signal:tv_signal|composite_decoder:decoder|*}] \
+                    -to   [get_keepers   {*|tv_signal:tv_signal|composite_decoder:decoder|dpram:linebuf|*}]
 
 set_multicycle_path -from {ic|nes|sdram|*} -to [get_clocks {ic|mp1|mf_pllbase_inst|altera_pll_i|*[1].*|divclk}] -start -setup 2
 set_multicycle_path -from {ic|nes|sdram|*} -to [get_clocks {ic|mp1|mf_pllbase_inst|altera_pll_i|*[1].*|divclk}] -start -hold 1

@@ -25,6 +25,8 @@ jobs:
           sudo apt-get install -y verilator
       - name: Check video geometry and scaler modes
         run: bash tools/run_video_geometry_test.sh . "$RUNNER_TEMP/video-geometry"
+      - name: Check the TV Signal modes
+        run: bash tools/run_tv_signal_test.sh . "$RUNNER_TEMP/tv-signal"
 
   synthesis:
     if: github.event_name == 'workflow_dispatch'

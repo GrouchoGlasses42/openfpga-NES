@@ -27,6 +27,22 @@ class PackageTests(unittest.TestCase):
             self.assertLessEqual({"name", "required", "parameters"}, set(slot), slot["name"])
         self.assertEqual((core / "icon.bin").stat().st_size, 36 * 36 * 2)
 
+    def test_scaler_slots_match_the_video_output(self):
+        # core_top selects slot {tv, hide overscan, square pixels}; the RGB
+        # modes are 256 wide and the TV Signal modes 512, with the same shape.
+        core, = (Path(__file__).resolve().parents[1] / "pkg/pocket/Cores").iterdir()
+        modes = json.loads((core / "video.json").read_text())["video"]["scaler_modes"]
+        self.assertEqual(len(modes), 8)
+        for slot, mode in enumerate(modes):
+            tv, hide, square = slot >> 2, (slot >> 1) & 1, slot & 1
+            self.assertEqual((mode["width"], mode["height"]), (512 if tv else 256, 224 if hide else 240))
+            shape = mode["aspect_w"] / mode["aspect_h"]
+            expected = (256 / (224 if hide else 240)) * (1 if square else 8 / 7)
+            self.assertAlmostEqual(shape, expected, places=6)
+        menu = json.loads((core / "interact.json").read_text())["interact"]["variables"]
+        blend = next(v for v in menu if v["name"] == "Composite Blend")
+        self.assertEqual([o["value"] for o in blend["options"]][-2:], [9, 10])
+
     def test_rejects_menu_entries_that_pocket_would_drop(self):
         entry = {"name": "Setting", "type": "check"}
         package.validate_menu([entry] * 16)

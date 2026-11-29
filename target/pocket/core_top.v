@@ -703,6 +703,19 @@ module core_top (
   reg fds_manual_swap = 0;
   reg fds_fast_load = 0;
   wire [2:0] fds_controls;
+  // Composite Blend 9 and 10 are the TV Signal modes (NTSC only).
+  wire tv_signal_mode = (composite_blend_mode == 4'd9 || composite_blend_mode == 4'd10) &&
+                        region == 2'b0;
+  wire tv_signal_premium = composite_blend_mode == 4'd10;
+  wire tv_signal_ppu;
+  synch_3 #(.WIDTH(1)) tv_signal_ppu_s (
+      .i(tv_signal_mode), .o(tv_signal_ppu), .clk(clk_ppu_21_47), .rise(), .fall()
+  );
+  wire [1:0] tv_signal_vid;
+  synch_3 #(.WIDTH(2)) tv_signal_vid_s (
+      .i({tv_signal_mode, tv_signal_premium}), .o(tv_signal_vid), .clk(clk_vid_42_95),
+      .rise(), .fall()
+  );
   synch_3 #(.WIDTH(3)) fds_settings_s (
       .i({(fds_eject_ticks != 0), ~fds_manual_swap, fds_fast_load}),
       .o(fds_controls), .clk(clk_ppu_21_47), .rise(), .fall()
@@ -906,6 +919,9 @@ module core_top (
       .video_r(video_rgb_nes[23:16]),
       .video_g(video_rgb_nes[15:8]),
       .video_b(video_rgb_nes[7:0]),
+      .tv_signal(tv_signal_ppu),
+      .composite_a(composite_a),
+      .composite_b(composite_b),
 
       .audio(audio)
   );
@@ -917,12 +933,14 @@ module core_top (
   wire video_hs_nes;
   wire video_vs_nes;
   wire [23:0] video_rgb_nes;
+  wire signed [23:0] composite_a;
+  wire signed [23:0] composite_b;
 
   // All nine modes delay RGB, blanking and sync together before Pocket metadata.
   // Filter from snckrz/openfpga-NES-Analogizer v0.2.0-rc.2 (5afb6390).
   wire [3:0] composite_blend_video;
   synch_3 #(.WIDTH(4)) composite_settings_s (
-      .i(composite_blend_mode), .o(composite_blend_video),
+      .i(tv_signal_mode ? 4'd0 : composite_blend_mode), .o(composite_blend_video),
       .clk(clk_video_5_37), .rise(), .fall()
   );
   wire [23:0] video_rgb_composite_raw;
@@ -955,13 +973,6 @@ module core_top (
   reg video_vs_reg;
   reg [23:0] video_rgb_reg;
 
-  assign video_rgb_clock = clk_video_5_37;
-  assign video_rgb_clock_90 = clk_video_5_37_90deg;
-  assign video_de = video_de_reg;
-  assign video_hs = video_hs_reg;
-  assign video_vs = video_vs_reg;
-  assign video_rgb = video_rgb_reg;
-  assign video_skip = 1'b0;
 
   reg hs_prev;
   reg [2:0] hs_delay;
@@ -1004,6 +1015,58 @@ module core_top (
     de_prev <= de;
   end
 
+  // Pocket video runs at 42.95 MHz, eight clocks per NES dot. The RGB modes
+  // above produce one output word per 5.37 MHz cycle; the cycle after each
+  // 5.37 MHz edge latches it and SKIP drops the other seven, so Pocket still
+  // receives 256 pixels per line. The TV Signal modes produce two pixels per
+  // dot from the composite decoder on this clock.
+  reg rgb_word_toggle = 1'b0;
+  always @(posedge clk_video_5_37) rgb_word_toggle <= ~rgb_word_toggle;
+  reg rgb_word_toggle_prev = 1'b0;
+  always @(posedge clk_vid_42_95) rgb_word_toggle_prev <= rgb_word_toggle;
+  wire rgb_word_strobe = rgb_word_toggle ^ rgb_word_toggle_prev;
+
+  wire tv_strobe, tv_de, tv_hs, tv_vs;
+  wire [23:0] tv_rgb;
+  tv_signal tv_signal (
+      .clk_ppu(clk_ppu_21_47),
+      .clk_vid(clk_vid_42_95),
+      .reset(~pll_core_locked),
+      .composite_a(composite_a),
+      .composite_b(composite_b),
+      .premium(tv_signal_vid[0]),
+      .hide_overscan(hide_overscan_with_region),
+      .slot_rgb({8'b0, 1'b1, hide_overscan_with_region, square_pixels_s, 10'b0, 3'b0}),
+      .strobe(tv_strobe),
+      .de(tv_de),
+      .hs(tv_hs),
+      .vs(tv_vs),
+      .rgb(tv_rgb)
+  );
+
+  pocket_video_out pocket_video_out (
+      .clk(clk_vid_42_95),
+      .select_b(tv_signal_vid[1]),
+      .a_strobe(rgb_word_strobe),
+      .a_de(video_de_reg),
+      .a_hs(video_hs_reg),
+      .a_vs(video_vs_reg),
+      .a_rgb(video_rgb_reg),
+      .b_strobe(tv_strobe),
+      .b_de(tv_de),
+      .b_hs(tv_hs),
+      .b_vs(tv_vs),
+      .b_rgb(tv_rgb),
+      .de(video_de),
+      .hs(video_hs),
+      .vs(video_vs),
+      .skip(video_skip),
+      .rgb(video_rgb)
+  );
+
+  assign video_rgb_clock = clk_vid_42_95;
+  assign video_rgb_clock_90 = clk_vid_42_95_90deg;
+
   // Sound
 
   wire [15:0] audio;
@@ -1041,7 +1104,8 @@ module core_top (
   wire clk_85_9;
   wire clk_ppu_21_47;
   wire clk_video_5_37;
-  wire clk_video_5_37_90deg;
+  wire clk_vid_42_95;
+  wire clk_vid_42_95_90deg;
 
   // wire [63:0] reconfig_to_pll;
   // wire [63:0] reconfig_from_pll;
@@ -1058,7 +1122,8 @@ module core_top (
       .outclk_0(clk_85_9),
       .outclk_1(clk_ppu_21_47),
       .outclk_2(clk_video_5_37),
-      .outclk_3(clk_video_5_37_90deg),
+      .outclk_3(clk_vid_42_95),
+      .outclk_4(clk_vid_42_95_90deg),
 
       // .reconfig_to_pll  (reconfig_to_pll),
       // .reconfig_from_pll(reconfig_from_pll),

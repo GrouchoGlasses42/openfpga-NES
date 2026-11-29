@@ -166,10 +166,23 @@ The available Analogue display filters are **CRT Trinitron** and **PC Engine LT*
 | PAL Medium | Medium filter with color blend between scanlines |
 | PAL Strong | Strong filter with color blend between scanlines |
 | PAL Strong+ | Maximum PAL filter strength |
+| TV Signal: Budget | Decode the console's composite signal, as a basic TV does |
+| TV Signal: Premium | Decode the console's composite signal with a comb filter, as a better TV does |
 
-These filters approximate composite video color and brightness bandwidth.
+The modes from Kitrinx Style to PAL Strong+ approximate composite video color and brightness bandwidth.
 They do not generate a composite video signal.
-**Palette** selects the color palette independently of **Composite Blend**.
+**Palette** selects the color palette independently of these modes.
+
+The TV Signal modes generate the NTSC composite signal of the console and decode it again.
+The decoder is the composite receiver of the MiSTer NES core.
+Color crosstalk in these modes makes patterns at the edges of colored areas.
+The console skips one dot in every second frame, so these patterns change from frame to frame.
+This movement is the shimmer of a composite picture on a TV.
+**Premium** separates color from brightness better than **Budget**, so the patterns are weaker.
+
+In the TV Signal modes, the picture is 512 pixels wide, and **Palette** has no effect.
+**Hide Overscan** and **Square Pixels** operate as in the other modes.
+These modes also turn off dejitter, so the console timing matches the hardware.
 
 ### FDS disks
 
@@ -458,6 +471,7 @@ bash tools/run_video_geometry_test.sh . /tmp/nes-video-geometry
 ```
 
 The test checks all 36 combinations of blend mode, overscan setting, and pixel aspect ratio.
+It also checks the Pocket video protocol on every video clock cycle.
 It checks the line width, picture height, crop position, and scaler mode.
 It uses generated pixel data and does not require a ROM.
 
@@ -488,7 +502,14 @@ bash tools/run_fds_audio_reset_test.sh . /tmp/nes-fds-audio
 bash tools/run_fds_state_test.sh
 ```
 
-5. Run the FDS automatic disk change test.
+5. Run the TV Signal test.
+   It runs the actual PPU and composite decoder and does not require a ROM.
+
+```sh
+bash tools/run_tv_signal_test.sh . /tmp/nes-tv-signal
+```
+
+6. Run the FDS automatic disk change test.
 
 ```sh
 bash tools/run_fds_side_lookup_test.sh . /tmp/nes-fds-side-lookup
@@ -508,6 +529,7 @@ Physical tests remain necessary for game saves, Memories, sleep, and the complet
 | [OpenGateware contributors](https://github.com/opengateware) | Pocket platform components |
 | [snckrz](https://github.com/snckrz/openfpga-NES-Analogizer) and Kitrinx | Composite blend filters |
 | [Analogue](https://github.com/open-fpga/core-template) | Core author icon |
+| [Jamie Blanks (Kitrinx)](https://github.com/MiSTer-devel/NES_MiSTer) | Composite signal model and decoder for the TV Signal modes |
 | Kitrinx and Loopy | FDS audio implementation and hardware research |
 | [T65 contributors](https://github.com/GrouchoGlasses42/openfpga-NES/blob/main/rtl/upstream/t65/T65.vhd) | CPU design, including work by Daniel Wallner, Mike Johnson, Wolfgang Scherr, and Morten Leikvoll |
 | [100thCoin](https://github.com/100thCoin/AccuracyCoin) | AccuracyCoin |
