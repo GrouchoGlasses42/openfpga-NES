@@ -1,0 +1,15 @@
+# Console file for Cheat Manager (https://github.com/GuardianSoul/openfpga-CheatManager)
+name  = NES
+tag   = NES
+file  = nes.bin
+id    = filename
+code  = 8+8
+types = 00 10 80
+max   = 16
+
+# For the plugin Update Cheat Files; Cheat Manager skips these.
+games   = Assets/nes/common
+read    = name nes fc fds
+lists   = libretro/libretro-database/master/cht/Nintendo - Nintendo Entertainment System
+licence = CC BY-SA 4.0
+convert = nes

@@ -21,9 +21,12 @@ derive_clock_uncertainty
 # The TV Signal decoder writes its line buffer every 42.95 MHz cycle. That
 # M10K's clock can arrive about 0.37 ns after the clock of a register placed
 # next to it, which left the write path within 0.02 ns of a hold violation.
-# Require 0.3 ns more delay on paths into the line buffer; the fitter adds the
-# routing delay, and timing sign-off checks the same requirement.
-set_min_delay 0.300 -from [get_registers {*|tv_signal:tv_signal|composite_decoder:decoder|*}] \
+# The fitter adds routing delay until these paths have 0.5 ns to spare. It can
+# miss its target by some hundredths of a nanosecond, so timing sign-off
+# requires 0.2 ns, which is still 0.2 ns more than the device needs.
+set linebuf_margin 0.200
+if {$::quartus(nameofexecutable) eq "quartus_fit"} { set linebuf_margin 0.500 }
+set_min_delay $linebuf_margin -from [get_registers {*|tv_signal:tv_signal|composite_decoder:decoder|*}] \
                     -to   [get_keepers   {*|tv_signal:tv_signal|composite_decoder:decoder|dpram:linebuf|*}]
 
 set_multicycle_path -from {ic|nes|sdram|*} -to [get_clocks {ic|mp1|mf_pllbase_inst|altera_pll_i|*[1].*|divclk}] -start -setup 2

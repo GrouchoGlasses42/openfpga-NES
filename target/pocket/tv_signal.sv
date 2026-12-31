@@ -20,6 +20,10 @@ module tv_signal (
     input wire premium,          // adaptive comb filter instead of the notch
     input wire hide_overscan,
     input wire [23:0] slot_rgb,  // end-of-line word: scaler slot
+    // Zapper reticle (clk_vid domain, changes at most once per frame)
+    input wire reticle_shown,
+    input wire [7:0] reticle_x,  // NES dot
+    input wire [8:0] reticle_y,  // NES line
     output reg strobe = 1'b0,
     output reg de = 1'b0,
     output reg hs = 1'b0,
@@ -87,6 +91,32 @@ module tv_signal (
   wire crop_hb = dec_hb | crop_h;
   wire crop_vb = dec_vb | crop_v;
 
+  // Zapper reticle. The decoded picture does not pass through the RGB path's
+  // video module, which draws the reticle into the colour index, so draw the
+  // same cross here: 9 dots wide and high, one dot thick, palette colour 15h,
+  // or 21h when the aim is off screen. Positions are taken at VS so a frame
+  // never shows two halves.
+  reg [7:0] ret_x = 8'd128;
+  reg [8:0] ret_y = 9'd120;
+  reg ret_shown = 1'b0;
+  always @(posedge clk_vid) if (pix && ~vs_prev && dec_vs) begin
+    ret_x <= reticle_x;
+    ret_y <= reticle_y;
+    ret_shown <= reticle_shown;
+  end
+  // Output pixels 0 and 1 show PPU cycle 1, as in the RGB path, which shows
+  // cycles 1-256 and draws the cross centre at the cycle equal to the aim.
+  wire [9:0] dot_px = crop_px - CROP_LEFT;          // two pixels per dot
+  wire [8:0] cyc = {1'b0, dot_px[8:1]} + 9'd1;
+  wire [8:0] dx = cyc - {1'b0, ret_x};
+  wire [8:0] dy = crop_ln - ret_y;
+  wire near_x = dx <= 9'd4 || dx >= 9'h1FC;         // within 4 dots
+  wire near_y = dy <= 9'd4 || dy >= 9'h1FC;         // within 4 lines
+  wire on_cross = ret_shown && ((dx == 9'd0 && near_y) || (dy == 9'd0 && near_x));
+  wire ret_off = ret_x >= 8'd254 || ret_x <= 8'd1 || ret_y >= 9'd224 || ret_y <= 9'd8;
+  // Smooth palette colours 15h and 21h
+  wire [23:0] ret_rgb = ret_off ? 24'h68A6FF : 24'h9D285C;
+
   // Same formatting as the RGB path's Pocket output, in output pixels.
   wire active = ~(crop_hb | crop_vb);
   reg active_prev = 1'b0;
@@ -103,7 +133,7 @@ module tv_signal (
 
       if (active) begin
         de  <= 1'b1;
-        rgb <= {dec_r, dec_g, dec_b};
+        rgb <= on_cross ? ret_rgb : {dec_r, dec_g, dec_b};
       end else if (active_prev) begin
         rgb <= slot_rgb;
       end

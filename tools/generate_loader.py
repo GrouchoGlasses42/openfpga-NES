@@ -183,6 +183,175 @@ copy_save:
   loadf r0
   jp nz,io_error
 finish:
+  // Cheats from Cheat Manager, Assets/cheats/common/nes.bin. Its format is in
+  // docs/cheat-file.md of GuardianSoul/openfpga-CheatManager. The game's id is
+  // the CRC-32 of its file name in lower case, without the extension, as eight
+  // hex digits. No file, a damaged file or no entry means no cheats.
+  ld r1,#0x400
+  ld r2,#0
+  pmpw r1,r2
+  ld r0,#12
+  queryslot r0
+  jp nz,start_game
+  open r0,r1
+  jp nz,start_game
+  ld r0,#0
+  ld r1,#0x1b00
+  getname r0,r1
+  ld r2,r1
+  ld r3,r1
+  ld r4,#0
+name_scan:
+  ld.b r5,(r3)
+  cmp r5,#0
+  jp z,name_scanned
+  cmp r5,#0x2f
+  jp nz,name_not_folder
+  ld r2,r3
+  add r2,#1
+  ld r4,#0
+name_not_folder:
+  cmp r5,#0x2e
+  jp nz,name_next
+  ld r4,r3
+name_next:
+  add r3,#1
+  jp name_scan
+name_scanned:
+  cmp r4,#0
+  jp nz,name_hash
+  ld r4,r3
+name_hash:
+  ld r5,#0xffffffff
+hash_byte:
+  cmp r2,r4
+  jp z,hash_done
+  ld.b r7,(r2)
+  cmp r7,#0x41
+  jp c,hash_lower
+  cmp r7,#0x5b
+  jp nc,hash_lower
+  add r7,#32
+hash_lower:
+  xor r5,r7
+  ld r8,#8
+hash_bit:
+  ld r9,r5
+  lsr r5,#1
+  bit r9,#1
+  jp z,hash_next
+  xor r5,#0xedb88320
+hash_next:
+  sub r8,#1
+  cmp r8,#0
+  jp nz,hash_bit
+  add r2,#1
+  jp hash_byte
+hash_done:
+  xor r5,#0xffffffff
+  ld r1,#0x1a80
+  ld r8,#8
+hash_digit:
+  ld r7,r5
+  lsr r7,#16
+  lsr r7,#12
+  asl r5,#4
+  cmp r7,#10
+  jp c,hash_decimal
+  add r7,#7
+hash_decimal:
+  add r7,#48
+  ld.b (r1),r7
+  add r1,#1
+  sub r8,#1
+  cmp r8,#0
+  jp nz,hash_digit
+
+  ld r1,#0x1a00
+  ld r2,#32
+  read r1,r2
+  jp nz,cheats_close
+  ld.l r1,(0x1a00)
+  cmp r1,#0x31544843
+  jp nz,cheats_close
+  ld.l r1,(0x1a04)
+  cmp r1,#0x0053454e
+  jp nz,cheats_close
+  ld.l r1,(0x1a08)
+  seek r1
+  jp nz,cheats_close
+  ld.l r10,(0x1a0c)
+cheats_game:
+  cmp r10,#0
+  jp z,cheats_close
+  sub r10,#1
+  ld r1,#0x1a00
+  ld r2,#32
+  read r1,r2
+  jp nz,cheats_close
+  ld.l r1,(0x1a00)
+  ld.l r2,(0x1a80)
+  cmp r1,r2
+  jp nz,cheats_game
+  ld.l r1,(0x1a04)
+  ld.l r2,(0x1a84)
+  cmp r1,r2
+  jp nz,cheats_game
+  ld.l r1,(0x1a08)
+  cmp r1,#0
+  jp nz,cheats_game
+  ld.l r1,(0x1a0c)
+  cmp r1,#0
+  jp nz,cheats_game
+  ld.l r1,(0x1a10)
+  seek r1
+  jp nz,cheats_close
+  ld.l r10,(0x1a14)
+  ld r11,#0
+cheats_code:
+  cmp r10,#0
+  jp z,cheats_check
+  sub r10,#1
+  ld r1,#0x1a40
+  ld r2,#8
+  read r1,r2
+  jp nz,cheats_close
+  ld.l r3,(0x1a40)
+  ld.l r4,(0x1a44)
+  add r11,r3
+  add r11,r4
+  // Type 1 has a 16-bit value: send it as two bytes, low byte first.
+  ld r5,r3
+  lsr r5,#16
+  lsr r5,#12
+  cmp r5,#1
+  jp nz,cheats_send
+  and r3,#0x0fffffff
+  ld r5,r4
+  and r5,#255
+  ld r1,#0x404
+  pmpw r1,r3
+  ld r1,#0x408
+  pmpw r1,r5
+  add r3,#1
+  lsr r4,#8
+cheats_send:
+  ld r1,#0x404
+  pmpw r1,r3
+  ld r1,#0x408
+  pmpw r1,r4
+  jp cheats_code
+cheats_check:
+  // The codes take effect only if their sum is right.
+  ld.l r1,(0x1a18)
+  cmp r1,r11
+  jp nz,cheats_close
+  ld r1,#0x40c
+  ld r2,#1
+  pmpw r1,r2
+cheats_close:
+  close
+start_game:
   ld r0,#0x4002
   host r0,r0
   exit 0
@@ -256,7 +425,7 @@ save_file_message:
 '''
     (ROOT / "chip32").mkdir(exist_ok=True)
     (ROOT / "chip32/loader.asm").write_text(source)
-    print("Generated mapper routing, NES 2.0 handling and FDS BIOS loading")
+    print("Generated mapper routing, NES 2.0 handling, FDS BIOS loading and cheats")
 
 
 if __name__ == "__main__":

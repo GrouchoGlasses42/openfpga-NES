@@ -22,11 +22,15 @@ jobs:
       - name: Install video simulator
         run: |
           sudo apt-get update
-          sudo apt-get install -y verilator
+          sudo apt-get install -y verilator iverilog
       - name: Check video geometry and scaler modes
         run: bash tools/run_video_geometry_test.sh . "$RUNNER_TEMP/video-geometry"
+      - name: Check the cheat codes
+        run: bash tools/run_cheat_test.sh . "$RUNNER_TEMP/cheats"
       - name: Check the TV Signal modes
         run: bash tools/run_tv_signal_test.sh . "$RUNNER_TEMP/tv-signal"
+      - name: Check the tilt aim
+        run: bash tools/run_tilt_aim_test.sh . "$RUNNER_TEMP/tilt-aim"
 
   synthesis:
     if: github.event_name == 'workflow_dispatch'

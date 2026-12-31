@@ -802,7 +802,7 @@ VsProtection vs_protection
 wire genie_ovr;
 wire [7:0] genie_data;
 
-CODES codes (
+CODES_RAM codes (
 	.clk        (clk),
 	.reset      (gg_reset),
 	.enable     (~gg),

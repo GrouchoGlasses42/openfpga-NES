@@ -34,6 +34,11 @@
             "id": 3,
             "name": "Select",
             "key": "pad_btn_select"
+          },
+          {
+            "id": 6,
+            "name": "Recenter Tilt Aim",
+            "key": "pad_trig_r"
           }
         ]
       }

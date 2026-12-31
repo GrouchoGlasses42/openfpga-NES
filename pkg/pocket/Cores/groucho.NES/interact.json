@@ -231,6 +231,23 @@
         }
       },
       {
+        "name": "Tilt Sensitivity %",
+        "id": 85,
+        "type": "slider_u32",
+        "enabled": true,
+        "address": "0x314",
+        "persist": true,
+        "writeonly": true,
+        "defaultval": 100,
+        "graphical": {
+          "signed": false,
+          "min": 0,
+          "max": 200,
+          "adjust_small": 5,
+          "adjust_large": 25
+        }
+      },
+      {
         "name": "Eject / Change Disk",
         "id": 101,
         "type": "action",

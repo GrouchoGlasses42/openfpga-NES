@@ -136,6 +136,7 @@ The loader does not accept cartridge images without headers or cartridge images 
 | Select | Select |
 | X | A turbo |
 | Y | B turbo |
+| R | Recenter the tilt aim |
 
 **Turbo Speed** controls the turbo buttons.
 Its default value is `0`, which sets turbo to Off.
@@ -183,6 +184,54 @@ This movement is the shimmer of a composite picture on a TV.
 In the TV Signal modes, the picture is 512 pixels wide, and **Palette** has no effect.
 **Hide Overscan** and **Square Pixels** operate as in the other modes.
 These modes also turn off dejitter, so the console timing matches the hardware.
+
+### Zapper
+
+**Use Zapper** connects a Zapper to the second controller port.
+The A button pulls the trigger, and the D-pad moves the reticle.
+The reticle is a small cross that starts in the centre of the screen.
+It turns blue when the aim is off the screen.
+**D-Pad Aim Speed** sets how fast the D-pad moves it.
+
+With an EverDrive GBA PRO in the cartridge slot, you can also aim the Zapper by tilting the Pocket.
+The cart's tilt sensor works like the one in the Yoshi Topsy-Turvy cartridge.
+Turn the Pocket like a steering wheel to aim left and right, and tip its top away from you or toward you to aim up and down.
+The reticle stays where it is while you hold the Pocket still.
+
+1. Get `pocketsensor.gba` from [PocketSensor](https://github.com/GrouchoGlasses42/PocketSensor).
+2. Copy it to the root of the EverDrive's microSD card. Do not change its name.
+   The cart needs a game file to start its sensor; this small ROM only fills that role.
+3. Turn off the Pocket, and put the EverDrive in the cartridge slot.
+4. Turn on the Pocket, and set **Use Zapper** to On.
+5. Load the game from the Pocket's SD card, as usual.
+
+The core starts the cart's tilt sensor through the cartridge slot, which takes a few seconds.
+If the sensor stops, for example during sleep, the core starts it again.
+Hold the Pocket as you want to play: after about a second of holding it steady, that position becomes the centre of the screen.
+Until then, only the D-pad aims.
+Press R at any time to make the current position of the Pocket the centre.
+The D-pad works at the same time: it shifts the reticle, for example to correct a shot.
+The shift stays until you press R.
+**Tilt Sensitivity %** sets how far the reticle moves when you tilt the Pocket, from 5 to 200. The default is 100.
+At 0, the core does not use the sensor.
+
+The tilt sensor works in the FPGA image for the mappers of the Zapper games, such as Duck Hunt, Hogan's Alley, and Operation Wolf.
+If no cart answers, the core leaves the slot alone, and the D-pad aims on its own.
+This core keeps the cartridge slot powered, so an inserted cartridge uses some battery.
+
+### Cheats
+
+The core uses the cheats that are on in [Cheat Manager](https://github.com/GuardianSoul/openfpga-CheatManager).
+
+1. Install Cheat Manager.
+2. Run the plugin [Update Cheat Files](https://github.com/GuardianSoul/openfpga-CheatManager-plugin) in Pocket Sync or pupdate.
+3. Set the cheats of a game to on in Cheat Manager.
+4. Start the game.
+
+A game can have 16 codes on at a time.
+Game Genie codes and address codes operate, for cartridges and FDS disks.
+The core reads the cheats when a game starts, so start the game again after a change.
+If you give the game file another name, run the plugin again.
 
 ### FDS disks
 
@@ -461,6 +510,20 @@ They do not require game ROMs, test ROMs, or a BIOS dump.
 python3 -m unittest discover -s tests -p 'test_*.py' -v
 ```
 
+The tilt aim test uses Verilator and Icarus Verilog.
+It checks the start of the sensor with a model of the cartridge, and the steady start, centring, directions, recentring, sensitivity, and the D-pad and tilt together.
+
+```sh
+bash tools/run_tilt_aim_test.sh . /tmp/nes-tilt-aim
+```
+
+The cheat test uses Verilator.
+It sends codes through the core's receiver, and compares the core's cheat module with MiSTer's module.
+
+```sh
+bash tools/run_cheat_test.sh . /tmp/nes-cheats
+```
+
 The video geometry test uses Verilator and Python 3.
 It checks the production scanline generator, composite filters, and Pocket scaler settings together.
 
@@ -529,8 +592,11 @@ Physical tests remain necessary for game saves, Memories, sleep, and the complet
 | [OpenGateware contributors](https://github.com/opengateware) | Pocket platform components |
 | [snckrz](https://github.com/snckrz/openfpga-NES-Analogizer) and Kitrinx | Composite blend filters |
 | [Analogue](https://github.com/open-fpga/core-template) | Core author icon |
+| [GuardianSoul](https://github.com/GuardianSoul/openfpga-CheatManager) | Cheat Manager and its cheat file format |
 | [Jamie Blanks (Kitrinx)](https://github.com/MiSTer-devel/NES_MiSTer) | Composite signal model and decoder for the TV Signal modes |
 | Kitrinx and Loopy | FDS audio implementation and hardware research |
+| [PocketSensor](https://github.com/GrouchoGlasses42/PocketSensor) | `edgba_bridge.sv` (MIT), which starts and reads the tilt sensor |
+| [krikzz](https://github.com/krikzz/gba-pro-pub) | EverDrive GBA PRO host library (MIT), the reference for the tilt sensor launch |
 | [T65 contributors](https://github.com/GrouchoGlasses42/openfpga-NES/blob/main/rtl/upstream/t65/T65.vhd) | CPU design, including work by Daniel Wallner, Mike Johnson, Wolfgang Scherr, and Morten Leikvoll |
 | [100thCoin](https://github.com/100thCoin/AccuracyCoin) | AccuracyCoin |
 | Sour | FDS IRQ tests |

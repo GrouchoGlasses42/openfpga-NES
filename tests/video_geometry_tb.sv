@@ -38,6 +38,7 @@ module video_geometry_tb;
     .composite_a(24'sd0), .composite_b(24'sd0), .h_blank(hb), .v_blank(vb),
     .video_hs_nes(hs), .video_vs_nes(vs), .video_rgb_nes(nes_rgb),
     .hide_overscan_with_region(hide), .square_pixels_s(square),
+    .zapper_shown(1'b0), .zapper_x(8'd0), .zapper_y(9'd0),
     .video_rgb_clock(), .video_rgb_clock_90(),
     .video_de(de), .video_hs(pocket_hs), .video_vs(pocket_vs),
     .video_skip(skip), .video_rgb(rgb)

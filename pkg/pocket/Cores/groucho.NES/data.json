@@ -50,6 +50,17 @@
         ],
         "address": "0x12000000",
         "size_maximum": "0x2000"
+      },
+      {
+        "name": "Cheats",
+        "id": 12,
+        "required": false,
+        "filename": "nes.bin",
+        "parameters": "0x1000000",
+        "extensions": [
+          "bin"
+        ],
+        "address": "0x30000000"
       }
     ]
   }

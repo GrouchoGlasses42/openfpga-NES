@@ -66,6 +66,20 @@ module nes_top (
     input wire multitap_enabled,
     input wire lightgun_enabled,
     input wire [7:0] lightgun_dpad_aim_speed,
+    // Zapper aim from the tilt sensor of a cartridge, D-pad included
+    input wire tilt_aim_active,
+    input wire [7:0] tilt_aim_x,
+    input wire [7:0] tilt_aim_y,
+    // Zapper reticle for the TV Signal modes: shown, position
+    output wire zapper_shown,
+    output wire [7:0] zapper_x,
+    output wire [8:0] zapper_y,
+
+    // Cheat codes, see target/pocket/cheat_codes.sv
+    input wire cheats_enabled,
+    input wire gg_reset,
+    input wire [128:0] gg_code,
+
 
     input wire [2:0] turbo_speed,
     input wire swap_controllers,
@@ -160,8 +174,6 @@ module nes_top (
 
   wire                               [  1:0]                   nes_ce;
 
-  wire [128:0] gg_code = 129'd0;
-  wire gg_reset = 0;
   wire gg_avail;
 
   wire int_audio = 1;
@@ -228,9 +240,9 @@ module nes_top (
       .sys_type      (sys_type),
       .nes_div       (nes_ce),
       .mapper_flags  (downloading ? 64'd0 : mapper_flags),
-      .gg            (status[20]),
+      .gg            (~cheats_enabled),
       .gg_code       (gg_code),
-      .gg_reset      (gg_reset && loader_clk && !ioctl_addr),
+      .gg_reset      (gg_reset),
       .gg_avail      (gg_avail),
       // Audio
       .sample        (audio),
@@ -457,14 +469,20 @@ module nes_top (
       .dpad_aim_speed(lightgun_dpad_aim_speed),
       .analog({p1_lstick_y, p1_lstick_x}),
       .analog_trigger(p1_button_a),
+      .tilt_active(tilt_aim_active),
+      .tilt_x(tilt_aim_x),
+      .tilt_y(tilt_aim_y),
       .cycle(cycle),
       .scanline(scanline),
       .vde(~VBlank),
       .color(color),
       .reticle(reticle),
       .light(light),
-      .trigger(trigger)
+      .trigger(trigger),
+      .aim_x(zapper_x),
+      .aim_y(zapper_y)
   );
+  assign zapper_shown = lightgun_enabled;
 
   always @(posedge clk_ppu_21_47) begin
     if (reset_nes) begin
@@ -593,7 +611,13 @@ module nes_top (
   //     ;
   //   end
 
-  wire reset_nes = ~init_reset_n || download_reset || loader_fail || hold_reset || external_reset || clearing_ram ||
+  // Take clearing_ram, from clk_85_9, over into this clock first. Used directly,
+  // it had only one clk_85_9 period to get through the reset and the data bus to
+  // the CPU, which was the tightest path of the core.
+  reg clearing_ram_ppu = 0;
+  always @(posedge clk_ppu_21_47) clearing_ram_ppu <= clearing_ram;
+
+  wire reset_nes = ~init_reset_n || download_reset || loader_fail || hold_reset || external_reset || clearing_ram_ppu ||
       (save_transfer_active && save_transfer_loading);
   // arm_reset || bk_loading || bk_loading_req || (old_sys_type != status[24:23]);
 

@@ -58,6 +58,9 @@ module tv_signal_tb;
                          .rca_a(comp_a), .rca_b(comp_b));
 
   reg tv = 0, premium = 0, hide = 0, square = 0;
+  reg zap = 0;
+  reg [7:0] zap_x = 8'd128;
+  reg [8:0] zap_y = 9'd120;
   wire de, hs, vs, skip;
   wire [23:0] rgb;
   pocket_video_ports out (
@@ -67,6 +70,7 @@ module tv_signal_tb;
     .composite_a(comp_a), .composite_b(comp_b),
     .h_blank(1'b1), .v_blank(1'b1), .video_hs_nes(1'b0), .video_vs_nes(1'b0),
     .video_rgb_nes(24'd0), .hide_overscan_with_region(hide), .square_pixels_s(square),
+    .zapper_shown(zap), .zapper_x(zap_x), .zapper_y(zap_y),
     .video_rgb_clock(), .video_rgb_clock_90(),
     .video_de(de), .video_hs(hs), .video_vs(vs), .video_skip(skip), .video_rgb(rgb)
   );
@@ -202,6 +206,55 @@ module tv_signal_tb;
     end
   endtask
 
+  // Zapper reticle: a 9-dot cross centred on output pixels 2*(x-1) and
+  // 2*(x-1)+1 of line y, in colour 15h, or 21h when the aim is off screen.
+  task automatic run_reticle(input [7:0] rx, input [8:0] ry, input [23:0] colour);
+    integer k, cx, hits;
+    begin
+      zap = 1; zap_x = rx; zap_y = ry; premium = 0; hide = 0; square = 0;
+      capture = 0;
+      repeat (4) @(posedge vs);
+      @(posedge vclk); #2;
+      frames = 0; capture = 1;
+      wait (frames == 1);
+      capture = 0;
+      cx = 2 * (rx - 1);
+      hits = 0;
+      for (k = -4; k <= 4; k = k + 1) begin
+        if (cx + 2 * k >= 0 && cx + 2 * k + 1 < 512) begin
+          if (frame[0][ry][cx + 2 * k] != colour || frame[0][ry][cx + 2 * k + 1] != colour)
+            $fatal(1, "Reticle row missing at dot offset %0d: %06h", k, frame[0][ry][cx + 2 * k]);
+          hits = hits + 1;
+        end
+        if (ry + k >= 0 && ry + k < 240 && frame[0][ry + k][cx] != colour)
+          $fatal(1, "Reticle column missing at line offset %0d", k);
+      end
+      if (cx - 10 >= 0 && frame[0][ry][cx - 10] == colour) $fatal(1, "Reticle row wider than 9 dots");
+      if (frame[0][ry][cx + 10] == colour) $fatal(1, "Reticle row wider than 9 dots");
+      if (ry >= 5 && frame[0][ry - 5][cx] == colour) $fatal(1, "Reticle column taller than 9 lines");
+      if (frame[0][ry + 1][cx + 2] == colour) $fatal(1, "Reticle is not a thin cross");
+      $display("PASS reticle at %0d,%0d: colour %06h", rx, ry, colour);
+    end
+  endtask
+
+  task automatic run_no_reticle;
+    integer k, n;
+    begin
+      zap = 0; zap_x = 8'd128; zap_y = 9'd120;
+      capture = 0;
+      repeat (4) @(posedge vs);
+      @(posedge vclk); #2;
+      frames = 0; capture = 1;
+      wait (frames == 1);
+      capture = 0;
+      n = 0;
+      for (k = 0; k < 512; k = k + 1)
+        if (frame[0][120][k] == 24'h9D285C) n = n + 1;
+      if (n != 0) $fatal(1, "Reticle shown with the Zapper off");
+      $display("PASS no reticle with the Zapper off");
+    end
+  endtask
+
   initial begin
     repeat (20) @(negedge clk);
     reset = 0;
@@ -227,6 +280,10 @@ module tv_signal_tb;
     ppu_write(3'd1, 8'h0a);
     run_edges(0);
     run_edges(1);
+    run_reticle(8'd128, 9'd120, 24'h9D285C);
+    run_reticle(8'd60, 9'd30, 24'h9D285C);
+    run_reticle(8'd1, 9'd120, 24'h68A6FF);   // off screen
+    run_no_reticle;
     $display("PASS: TV Signal modes");
     $finish;
   end

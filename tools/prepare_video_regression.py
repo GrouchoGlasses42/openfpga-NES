@@ -24,6 +24,9 @@ def main():
   input wire h_blank, v_blank, video_hs_nes, video_vs_nes,
   input wire [23:0] video_rgb_nes,
   input wire hide_overscan_with_region, square_pixels_s,
+  input wire zapper_shown,
+  input wire [7:0] zapper_x,
+  input wire [8:0] zapper_y,
   output wire video_rgb_clock, video_rgb_clock_90,
   output wire video_de, video_hs, video_vs, video_skip,
   output wire [23:0] video_rgb

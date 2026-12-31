@@ -11,13 +11,21 @@ module zapper (
   input [7:0]  dpad_aim_speed,
   input [15:0] analog,
   input        analog_trigger,
+  // Pocket: position from a tilt sensor. While active it sets the aim in every
+  // frame; it already includes the D-pad.
+  input        tilt_active,
+  input  [7:0] tilt_x,
+  input  [7:0] tilt_y,
   input  [8:0] cycle,
   input  [8:0] scanline,
   input        vde,
   input  [5:0] color,
   output reg  [1:0] reticle,
   output       light,
-  output       trigger
+  output       trigger,
+  // Pocket: aim position, for drawing the reticle in the TV Signal modes
+  output [7:0] aim_x,
+  output [8:0] aim_y
 );
 
 assign light = ~light_state;
@@ -27,6 +35,8 @@ wire light_state = light_cnt > 0;
 
 reg [8:0] light_cnt; // timer for 10-25 scanlines worth of "light" activity.
 reg [9:0] pos_x, pos_y;
+assign aim_x = pos_x[7:0];
+assign aim_y = pos_y[8:0];
 wire trigger_state = (trigger_cnt > 'd2_100_000);
 reg old_msg;
 reg [8:0] old_scanline;
@@ -51,7 +61,11 @@ wire trigger_btn = analog_trigger;
 
 always @(posedge clk) begin
   if (reset) begin
-    {trigger_cnt, pos_x, pos_y, light_cnt} <= 0;
+    {trigger_cnt, light_cnt} <= 0;
+    // Pocket: start at the centre of the screen, where the reticle is
+    // visible, instead of the top left corner, which the overscan hides.
+    pos_x <= 10'd128;
+    pos_y <= 10'd120;
     reticle <= 0;
   end else begin
     old_scanline <= scanline;
@@ -71,7 +85,10 @@ always @(posedge clk) begin
     old_vde <= vde;
     if(~old_vde & vde) begin
       old_analog <= analog;
-      if (old_analog != analog) begin
+      if (tilt_active) begin
+        pos_x <= tilt_x;
+        pos_y <= tilt_y;
+      end else if (old_analog != analog) begin
         pos_x <= joy_x;
         pos_y <= joy_y;
       end else begin

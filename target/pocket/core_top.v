@@ -232,21 +232,7 @@ module core_top (
   // bridge endianness
   assign bridge_endian_little    = 0;
 
-  // cart is unused, so set all level translators accordingly
-  // directions are 0:IN, 1:OUT
-  assign cart_tran_bank3         = 8'hzz;
-  assign cart_tran_bank3_dir     = 1'b0;
-  assign cart_tran_bank2         = 8'hzz;
-  assign cart_tran_bank2_dir     = 1'b0;
-  assign cart_tran_bank1         = 8'hzz;
-  assign cart_tran_bank1_dir     = 1'b0;
-  assign cart_tran_bank0         = 4'hf;
-  assign cart_tran_bank0_dir     = 1'b1;
-  assign cart_tran_pin30         = 1'b0;  // reset or cs2, we let the hw control it by itself
-  assign cart_tran_pin30_dir     = 1'bz;
-  assign cart_pin30_pwroff_reset = 1'b0;  // hardware can control this
-  assign cart_tran_pin31         = 1'bz;  // input
-  assign cart_tran_pin31_dir     = 1'b0;  // input
+  // The cartridge pins are assigned with the tilt sensor, before nes_top.
 
   // link port is input only
   assign port_tran_so            = 1'bz;
@@ -361,6 +347,9 @@ module core_top (
         end
         32'h310: begin
           turbo_speed <= bridge_wr_data[2:0];
+        end
+        32'h314: begin
+          tilt_percent <= bridge_wr_data[7:0];
         end
         32'h320: fds_eject_ticks <= 24'hffffff;
         32'h324: fds_manual_swap <= bridge_wr_data[0];
@@ -723,6 +712,7 @@ module core_top (
   reg multitap_enabled = 0;
   reg lightgun_enabled = 0;
   reg [7:0] lightgun_dpad_aim_speed = 0;
+  reg [7:0] tilt_percent = 0;  // see tilt_aim.sv
 
   reg [2:0] turbo_speed = 0;
   reg swap_controllers = 0;
@@ -786,6 +776,172 @@ module core_top (
   reg [31:0] reset_delay = 0;
 
   wire hide_overscan_with_region = hide_overscan_s && region_s == 2'b0;
+
+  //
+  // Zapper aim from the tilt sensor of an EverDrive GBA PRO
+  //
+  // With Use Zapper on and Tilt Sensitivity above 0, edgba_bridge powers up the cart's sensor
+  // emulation through the cartridge slot: it launches /pocketsensor.gba from the
+  // cart's microSD with tilt enabled, then reads the tilt registers. The game
+  // itself still loads from the Pocket's SD card. Only the standard image,
+  // which has the mappers of the Zapper games, includes the bridge.
+  //
+  wire [7:0] tilt_percent_s;
+  synch_3 #(.WIDTH(8)) tilt_percent_sync (
+      .i(tilt_percent), .o(tilt_percent_s), .clk(clk_ppu_21_47), .rise(), .fall()
+  );
+
+  wire        tilt_valid_s;
+  wire [11:0] tilt_x_s, tilt_y_s;
+
+`ifdef POCKET_SENSOR_CART
+  // Settings writes and reset_n are in the clk_74a domain, like the bridge.
+  // The supervisor starts the bridge after Pocket has started the core and
+  // powered the slot, and releases the slot if no cart answers.
+  wire        edb_enable, edb_good;
+  wire        edb_own = edb_enable;
+
+  wire [15:0] edb_ad_out;
+  wire        edb_ad_oe;
+  wire [7:0]  edb_ahi_out;
+  wire        edb_ahi_oe;
+  wire        edb_cs_n, edb_rd_n, edb_wr_n, edb_cs2_n, edb_phi;
+  wire        edb_tilt_valid, edb_tilt_update;
+  wire [11:0] edb_tilt_x, edb_tilt_y;
+
+  tilt_supervisor tilt_supervisor (
+      .clk   (clk_74a),
+      .want  (tilt_percent != 8'd0 && lightgun_enabled && reset_n),
+      .update(edb_tilt_update),
+      .x     (edb_tilt_x),
+      .y     (edb_tilt_y),
+      .enable(edb_enable),
+      .good  (edb_good)
+  );
+
+  edgba_bridge edb (
+      .clk        (clk_74a),
+      .enable     (edb_enable),
+      .auto_setup (1'b1),
+      .cfg_tilt   (1'b1),
+      .cfg_gyro   (1'b0),
+      .diag       (1'b0),
+      .host_req   (1'b0),
+      .host_rnw   (1'b1),
+      .host_addr  (8'h00),
+      .host_wdata (16'h0000),
+      .host_ack   (),
+      .host_rdata (),
+      .ready      (),
+      .gave_up    (),
+      .gpio_fwd   (),
+      .tilt_x     (edb_tilt_x),
+      .tilt_y     (edb_tilt_y),
+      .tilt_valid (edb_tilt_valid),
+      .tilt_update(edb_tilt_update),
+      .ad_out     (edb_ad_out),
+      .ad_oe      (edb_ad_oe),
+      .ad_in      ({cart_tran_bank2, cart_tran_bank3}),
+      .ahi_out    (edb_ahi_out),
+      .ahi_oe     (edb_ahi_oe),
+      .ahi_in     (cart_tran_bank1),
+      .cs_n       (edb_cs_n),
+      .rd_n       (edb_rd_n),
+      .wr_n       (edb_wr_n),
+      .cs2_n      (edb_cs2_n),
+      .phi        (edb_phi)
+  );
+
+  edgba_tilt_cdc edb_tilt_cdc (
+      .clk_br (clk_74a),
+      .update (edb_good),
+      .valid  (edb_tilt_valid),
+      .x      (edb_tilt_x),
+      .y      (edb_tilt_y),
+      .clk_dst(clk_ppu_21_47),
+      .valid_s(tilt_valid_s),
+      .x_s    (tilt_x_s),
+      .y_s    (tilt_y_s)
+  );
+
+  // GBA cartridge bus while the bridge owns the slot: AD[15:0] = bank2:bank3,
+  // A[23:16] = bank1, bank0 = {PHI, /WR, /RD, /CS}, pin30 = /CS2.
+  // Otherwise the pins stay as in the other images.
+  // Directions are 0:IN, 1:OUT.
+  assign cart_tran_bank3         = edb_own && edb_ad_oe ? edb_ad_out[7:0] : 8'hzz;
+  assign cart_tran_bank3_dir     = edb_own && edb_ad_oe;
+  assign cart_tran_bank2         = edb_own && edb_ad_oe ? edb_ad_out[15:8] : 8'hzz;
+  assign cart_tran_bank2_dir     = edb_own && edb_ad_oe;
+  assign cart_tran_bank1         = edb_own && edb_ahi_oe ? edb_ahi_out : 8'hzz;
+  assign cart_tran_bank1_dir     = edb_own && edb_ahi_oe;
+  assign cart_tran_bank0         = edb_own ? {edb_phi, edb_wr_n, edb_rd_n, edb_cs_n} : 4'hf;
+  assign cart_tran_bank0_dir     = 1'b1;
+  assign cart_tran_pin30         = edb_own ? edb_cs2_n : 1'b0;
+  assign cart_tran_pin30_dir     = edb_own ? 1'b1 : 1'bz;
+  assign cart_pin30_pwroff_reset = edb_own;
+`else
+  assign tilt_valid_s = 1'b0;
+  assign tilt_x_s     = 12'h3C0;
+  assign tilt_y_s     = 12'h3C0;
+
+  // cart is unused, so set all level translators accordingly
+  // directions are 0:IN, 1:OUT
+  assign cart_tran_bank3         = 8'hzz;
+  assign cart_tran_bank3_dir     = 1'b0;
+  assign cart_tran_bank2         = 8'hzz;
+  assign cart_tran_bank2_dir     = 1'b0;
+  assign cart_tran_bank1         = 8'hzz;
+  assign cart_tran_bank1_dir     = 1'b0;
+  assign cart_tran_bank0         = 4'hf;
+  assign cart_tran_bank0_dir     = 1'b1;
+  assign cart_tran_pin30         = 1'b0;  // reset or cs2, we let the hw control it by itself
+  assign cart_tran_pin30_dir     = 1'bz;
+  assign cart_pin30_pwroff_reset = 1'b0;  // hardware can control this
+`endif
+  assign cart_tran_pin31         = 1'bz;  // input
+  assign cart_tran_pin31_dir     = 1'b0;  // input
+
+  wire       tilt_aim_active;
+  wire [7:0] tilt_aim_x, tilt_aim_y;
+
+  wire v_blank;
+
+  // The D-pad shifts the aim; the right trigger recentres it.
+  tilt_aim tilt_aim (
+      .clk     (clk_ppu_21_47),
+      .percent (tilt_percent_s),
+      .valid   (tilt_valid_s & lightgun_enabled_s),
+      .tilt_x  (tilt_x_s),
+      .tilt_y  (tilt_y_s),
+      .recenter(cont1_key_s[9]),
+      .frame   (v_blank),
+      .dpad_up   (cont1_key_s[0]),
+      .dpad_down (cont1_key_s[1]),
+      .dpad_left (cont1_key_s[2]),
+      .dpad_right(cont1_key_s[3]),
+      .dpad_speed(lightgun_dpad_aim_speed_s),
+      .active  (tilt_aim_active),
+      .aim_x   (tilt_aim_x),
+      .aim_y   (tilt_aim_y)
+  );
+
+  wire       zapper_shown;
+  wire [7:0] zapper_x;
+  wire [8:0] zapper_y;
+
+  // Cheats: the loader writes the codes before the game starts.
+  wire cheats_enabled, gg_reset;
+  wire [128:0] gg_code;
+  cheat_codes cheat_codes (
+      .clk_74a(clk_74a),
+      .bridge_wr(bridge_wr),
+      .bridge_addr(bridge_addr),
+      .bridge_wr_data(bridge_wr_data),
+      .clk(clk_ppu_21_47),
+      .gg_reset(gg_reset),
+      .gg_code(gg_code),
+      .enabled(cheats_enabled)
+  );
 
   nes_top nes (
       .clk_74a(clk_74a),
@@ -856,6 +1012,15 @@ module core_top (
       .multitap_enabled(multitap_enabled_s),
       .lightgun_enabled(lightgun_enabled_s),
       .lightgun_dpad_aim_speed(lightgun_dpad_aim_speed_s),
+      .tilt_aim_active(tilt_aim_active),
+      .tilt_aim_x(tilt_aim_x),
+      .tilt_aim_y(tilt_aim_y),
+      .zapper_shown(zapper_shown),
+      .zapper_x(zapper_x),
+      .zapper_y(zapper_y),
+      .cheats_enabled(cheats_enabled),
+      .gg_reset(gg_reset),
+      .gg_code(gg_code),
 
       .turbo_speed(turbo_speed_s),
       .swap_controllers(swap_controllers_s),
@@ -929,7 +1094,6 @@ module core_top (
   // Video
 
   wire h_blank;
-  wire v_blank;
   wire video_hs_nes;
   wire video_vs_nes;
   wire [23:0] video_rgb_nes;
@@ -1028,6 +1192,16 @@ module core_top (
 
   wire tv_strobe, tv_de, tv_hs, tv_vs;
   wire [23:0] tv_rgb;
+  // The Zapper position changes at most once per frame; tv_signal takes it
+  // at VS.
+  wire       zapper_shown_vid;
+  wire [7:0] zapper_x_vid;
+  wire [8:0] zapper_y_vid;
+  synch_3 #(.WIDTH(18)) zapper_vid_s (
+      .i({zapper_shown, zapper_x, zapper_y}), .o({zapper_shown_vid, zapper_x_vid, zapper_y_vid}),
+      .clk(clk_vid_42_95), .rise(), .fall()
+  );
+
   tv_signal tv_signal (
       .clk_ppu(clk_ppu_21_47),
       .clk_vid(clk_vid_42_95),
@@ -1037,6 +1211,9 @@ module core_top (
       .premium(tv_signal_vid[0]),
       .hide_overscan(hide_overscan_with_region),
       .slot_rgb({8'b0, 1'b1, hide_overscan_with_region, square_pixels_s, 10'b0, 3'b0}),
+      .reticle_shown(zapper_shown_vid),
+      .reticle_x(zapper_x_vid),
+      .reticle_y(zapper_y_vid),
       .strobe(tv_strobe),
       .de(tv_de),
       .hs(tv_hs),

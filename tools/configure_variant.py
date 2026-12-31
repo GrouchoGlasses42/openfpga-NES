@@ -73,6 +73,9 @@ def configure(variant):
     text += "\n\n# POCKET_VARIANT_CONFIG\n"
     if variant == "fds":
         text += 'set_global_assignment -name VERILOG_MACRO "POCKET_FDS=1"\n'
+    if variant == "standard":
+        # The Zapper games use mappers of this image; only it has the tilt sensor bridge.
+        text += 'set_global_assignment -name VERILOG_MACRO "POCKET_SENSOR_CART=1"\n'
     qsf.write_text(text)
     manifest = {"variants": [{"id": i, "name": name, "filename": name + ".rev", "mappers": sorted(n for n, g in mapping.items() if g == name)} for i, name in enumerate(VARIANTS)],
                 "upstream": "MiSTer-devel/NES_MiSTer@49a0a66", "mapper_count": len(mapping)}
